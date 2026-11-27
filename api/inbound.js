@@ -72,16 +72,7 @@ module.exports = async (req, res) => {
 
   const raw = await readRaw(req);
   if (!verify(raw, req.headers, process.env.RESEND_WEBHOOK_SECRET)) {
-    // Diagnostics only (no secret values): helps tell a wrong secret from a re-read body.
-    const s = process.env.RESEND_WEBHOOK_SECRET || '';
-    return res.status(401).json({
-      error: 'bad signature',
-      raw_bytes: raw.length,
-      body_prebuffered: req.body !== undefined,
-      secret_prefix_ok: s.startsWith('whsec_'),
-      secret_len: s.length,
-      has_headers: !!(req.headers['svix-id'] && req.headers['svix-timestamp'] && req.headers['svix-signature']),
-    });
+    return res.status(401).json({ error: 'bad signature' });
   }
 
   const event = JSON.parse(raw.toString('utf8'));
