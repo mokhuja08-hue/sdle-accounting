@@ -3,6 +3,10 @@
 const crypto = require('crypto');
 
 function readRaw(req) {
+  if (req.readableEnded && req.body !== undefined) {
+    const b = req.body;
+    return Promise.resolve(Buffer.isBuffer(b) ? b : Buffer.from(typeof b === 'string' ? b : JSON.stringify(b)));
+  }
   return new Promise((resolve, reject) => {
     const chunks = [];
     req.on('data', (d) => chunks.push(d));
@@ -68,7 +72,16 @@ module.exports = async (req, res) => {
 
   const raw = await readRaw(req);
   if (!verify(raw, req.headers, process.env.RESEND_WEBHOOK_SECRET)) {
-    return res.status(401).json({ error: 'bad signature' });
+    // Diagnostics only (no secret values): helps tell a wrong secret from a re-read body.
+    const s = process.env.RESEND_WEBHOOK_SECRET || '';
+    return res.status(401).json({
+      error: 'bad signature',
+      raw_bytes: raw.length,
+      body_prebuffered: req.body !== undefined,
+      secret_prefix_ok: s.startsWith('whsec_'),
+      secret_len: s.length,
+      has_headers: !!(req.headers['svix-id'] && req.headers['svix-timestamp'] && req.headers['svix-signature']),
+    });
   }
 
   const event = JSON.parse(raw.toString('utf8'));
@@ -125,3 +138,6 @@ module.exports = async (req, res) => {
     return res.status(502).json({ error: String(e.message || e) });
   }
 };
+
+// Keep the body untouched so the Svix signature is checked against the exact bytes.
+module.exports.config = { api: { bodyParser: false } };
