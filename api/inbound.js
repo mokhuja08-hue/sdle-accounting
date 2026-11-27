@@ -47,6 +47,22 @@ function wanted(a) {
   return isImage && a.content_disposition === 'attachment' && (a.size || 0) > 30000;
 }
 
+// The address an invoice is sent to says who paid it (and which Wafeq account it books to).
+const DOMAIN = (process.env.INBOUND_DOMAIN || 'mail.sdleladders.com').toLowerCase();
+const ROUTES = {
+  acc220: { payer: 'Mohammed', account: '220' },
+  acc221: { payer: 'Rakan', account: '221' },
+  acc1114: { payer: 'Company bank account', account: '1114' },
+};
+
+function route(addresses) {
+  for (const raw of addresses || []) {
+    const m = String(raw).toLowerCase().match(/([a-z0-9._+-]+)@([a-z0-9.-]+)/);
+    if (m && m[2] === DOMAIN && ROUTES[m[1]]) return Object.assign({ address: m[0] }, ROUTES[m[1]]);
+  }
+  return null;
+}
+
 module.exports = async (req, res) => {
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
 
@@ -60,6 +76,8 @@ module.exports = async (req, res) => {
 
   try {
     const emailId = event.data.email_id;
+    const target = route([].concat(event.data.received_for || [], event.data.to || []));
+    if (!target) return res.status(200).json({ ignored: 'address not used for accounting' });
     const email = await resend('/emails/receiving/' + emailId);
     const list = await resend('/emails/receiving/' + emailId + '/attachments');
     const meta = {};
@@ -82,6 +100,9 @@ module.exports = async (req, res) => {
     const payload = {
       secret: process.env.INBOUND_SECRET,
       email_id: emailId,
+      payer: target.payer,
+      payer_account: target.account,
+      sent_to: target.address,
       from: email.from,
       to: email.to,
       subject: email.subject,
